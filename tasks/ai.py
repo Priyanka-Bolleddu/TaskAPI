@@ -20,3 +20,28 @@ def parse_task_text(text, today):
         result["recurrence"] = "monthly"
 
     return result
+
+def break_down_task(task):
+
+    title = task.title
+
+    parts = title.replace(
+        ",",
+        " and "
+    ).split(" and ")
+
+    subtasks = []
+
+    for part in parts:
+
+        part = part.strip()
+
+        if part:
+
+            subtasks.append({
+                "title": part,
+                "description": part,
+                "priority": "medium"
+            })
+
+    return subtasks

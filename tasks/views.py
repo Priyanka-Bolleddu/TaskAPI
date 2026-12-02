@@ -6,7 +6,17 @@ from datetime import date
 from .models import Task
 from .serializers import TaskSerializer
 from .errors import error_response, serializer_errors
-from .ai import parse_task_text
+from .ai import (
+    parse_task_text,
+    break_down_task
+)
+import json
+from .idempotency import (
+    IDEMPOTENCY_STORE
+)
+from .idempotency_helpers import (
+    get_request_body
+)
 
 
 class TaskViewSet(viewsets.ModelViewSet):
@@ -15,6 +25,33 @@ class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
 
     def create(self, request, *args, **kwargs):
+
+        key = request.headers.get(
+        "Idempotency-Key"
+        )
+
+        body = get_request_body(
+            request.data
+        )
+
+        if key:
+
+            if key in IDEMPOTENCY_STORE:
+
+                stored = IDEMPOTENCY_STORE[key]
+
+                if stored["body"] != body:
+
+                    return error_response(
+                        code="IDEMPOTENCY_CONFLICT",
+                        message="Key already used with different body",
+                        details=[],
+                        status_code=422
+                    )
+
+                return Response(
+                    stored["response"]
+                )
 
         serializer = self.get_serializer(
             data=request.data
@@ -31,9 +68,16 @@ class TaskViewSet(viewsets.ModelViewSet):
             )
 
         serializer.save()
+        response_data = serializer.data,
+
+        if key:
+            IDEMPOTENCY_STORE[key] = {
+                "body": body,
+                "response": response_data
+            }
 
         return Response(
-            serializer.data,
+            response_data,
             status=status.HTTP_201_CREATED
         )
 
@@ -194,7 +238,6 @@ class TaskViewSet(viewsets.ModelViewSet):
             serializer.data,
             status=status.HTTP_201_CREATED
         )
-
     @action(
         detail=True,
         methods=['get', 'post']
@@ -231,6 +274,7 @@ class TaskViewSet(viewsets.ModelViewSet):
             )
 
             if not serializer.is_valid():
+
                 return error_response(
                     code="VALIDATION_ERROR",
                     message="Validation failed",
@@ -246,3 +290,58 @@ class TaskViewSet(viewsets.ModelViewSet):
                 serializer.data,
                 status=201
             )
+
+    @action(
+        detail=True,
+        methods=['post']
+    )
+    def breakdown(self, request, pk=None):
+
+        task = self.get_object()
+
+        if task.parent:
+            return error_response(
+                code="VALIDATION_ERROR",
+                message="Cannot break down a subtask",
+                details=[],
+                status_code=400
+            )
+
+        generated_tasks = break_down_task(task)
+
+        serializers_to_save = []
+
+        for item in generated_tasks:
+
+            item["parent"] = task.id
+
+            serializer = TaskSerializer(
+                data=item
+            )
+
+            if not serializer.is_valid():
+
+                return error_response(
+                    code="VALIDATION_ERROR",
+                    message="Generated subtask invalid",
+                    details=serializer_errors(
+                        serializer.errors
+                    ),
+                    status_code=400
+                )
+
+            serializers_to_save.append(
+                serializer
+            )
+
+        for serializer in serializers_to_save:
+            serializer.save()
+
+        return Response(
+            {
+                "created": len(
+                    serializers_to_save
+                )
+            },
+            status=201
+        )
