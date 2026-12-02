@@ -46,6 +46,8 @@ smart-task-api/
 Setup Instructions:
 --
 
+Clone https://github.com/Priyanka-Bolleddu/TaskAPI
+
 Create Virtual Environment
 python -m venv venv
 
@@ -64,6 +66,20 @@ python manage.py runserver
 Database:
 --
 PostgreSQL is required, But I used SQLite due to Docker installation issues. 
+
+Endpoints:
+--
+GET /api/tasks/
+
+POST /api/tasks/
+
+POST /api/tasks/from-text/
+
+POST /api/tasks/{id}/subtasks/
+
+POST /api/tasks/{id}/breakdown/
+
+GET /api/tasks/priority/{level}/
 
 Testing Notes
 --
